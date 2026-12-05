@@ -1,4 +1,4 @@
-"""根拠をグラフで絞り、引用を検査し、BM25 だけと比べる。"""
+"""根拠をグラフで絞り、答えと引用を検査し、方式を比べる。"""
 
 import importlib.util
 import os
@@ -9,7 +9,7 @@ from pathlib import Path
 from rank_bm25 import BM25Okapi
 from sudachipy import Dictionary, SplitMode
 
-from grounded_graphrag.corpus import ROOT, Doc, Question
+from grounded_graphrag.corpus import ROOT, Doc
 
 REPLACE = "置き換え"
 REFER = "参照"
@@ -17,6 +17,7 @@ APPLY = "適用"
 TOP_K = 3
 MODEL_FILE = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
 CITE_RE = re.compile(r"\[([A-Z]+-\d+)\s+[vV](\d+)\]")
+NUM_RE = re.compile(r"\d{1,3}(?:,\d{3})+|\d+")
 _DROP = {"助詞", "助動詞", "補助記号", "記号", "空白"}
 _WIDTH = str.maketrans("［］ｖＶ０１２３４５６７８９", "[]vV0123456789")
 SYSTEM = (
@@ -26,7 +27,12 @@ SYSTEM = (
     "例:\n根拠: [EXP-009 v1] 昼食補助は1日400円とする。\n"
     "質問: 昼食補助は200円ですか\n答え: 1日400円です。[EXP-009 v1]"
 )
-MODES = (("bm25", "BM25 だけ"), ("graph", "BM25 + グラフ"))
+# expand が None の方式は BM25 のまま返す。
+MODES = (
+    ("bm25", "BM25 だけ", None),
+    ("meta", "メタデータ絞りのみ", False),
+    ("graph", "BM25 + グラフ", True),
+)
 
 _tokenizer = None
 _generator = None
@@ -41,16 +47,26 @@ class Graph:
 def build_graph(docs: list[Doc]) -> Graph:
     by_key = {doc.key: doc for doc in docs}
     active: dict[str, Doc] = {}
-    for doc in docs:
-        if doc.status == "有効" and (doc.id not in active or doc.version > active[doc.id].version):
-            active[doc.id] = doc
+    replaced = set()
     edges: list[tuple[str, str, str]] = []
     for doc in docs:
-        edges.extend((doc.key, APPLY, site) for site in doc.sites)
         if doc.supersedes:
-            if doc.supersedes not in by_key:
+            old = by_key.get(doc.supersedes)
+            if old is None:
                 raise ValueError(f"{doc.key} の旧版 {doc.supersedes} がありません")
+            if old.status == "有効":
+                raise ValueError(f"{doc.supersedes} は有効のままです")
             edges.append((doc.supersedes, REPLACE, doc.key))
+            replaced.add(doc.supersedes)
+        if doc.status != "有効":
+            continue
+        if doc.id in active:
+            raise ValueError(f"{doc.id} の有効版が二つあります")
+        active[doc.id] = doc
+    for doc in docs:
+        if doc.status == "廃止" and doc.key not in replaced:
+            raise ValueError(f"{doc.key} は廃止ですが後継がありません")
+        edges.extend((doc.key, APPLY, site) for site in doc.sites)
         for ref_id in doc.references:
             target = active.get(ref_id)
             if target is None:
@@ -77,29 +93,31 @@ def resolve(doc: Doc, graph: Graph) -> Doc | None:
     return current
 
 
-def apply_graph(hits: list[Doc], site: str, graph: Graph) -> list[Doc]:
-    """廃止版を有効版へ替え、拠点が違うものを外し、参照を1段だけ足す。"""
+def apply_graph(hits: list[Doc], site: str, graph: Graph, expand: bool = True) -> list[Doc]:
+    """廃止版を有効版へ替え、拠点が違うものを外す。expand なら参照を1段足す。"""
     picked: list[Doc] = []
     seen: set[str] = set()
     for doc in hits:
         current = resolve(doc, graph)
-        if current is None or current.key in seen:
-            continue
-        if site not in successors(graph, current.key, APPLY):
+        if (
+            current is None
+            or current.key in seen
+            or site not in successors(graph, current.key, APPLY)
+        ):
             continue
         seen.add(current.key)
         picked.append(current)
-    expanded = list(picked)
+    if not expand:
+        return picked
+    extra: list[Doc] = []
     for doc in picked:
         for dest in successors(graph, doc.key, REFER):
             ref = graph.docs[dest]
-            if ref.key in seen or ref.status != "有効":
-                continue
-            if site not in successors(graph, ref.key, APPLY):
+            if ref.key in seen or site not in successors(graph, ref.key, APPLY):
                 continue
             seen.add(ref.key)
-            expanded.append(ref)
-    return expanded
+            extra.append(ref)
+    return picked + extra
 
 
 def tokenize(text: str) -> list[str]:
@@ -129,18 +147,13 @@ def bm25_hits(question: str, docs: list[Doc], k: int = TOP_K) -> list[Doc]:
 
 
 def search(
-    question: str,
-    site: str,
-    docs: list[Doc],
-    graph: Graph,
-    mode: str = "graph",
+    question: str, site: str, docs: list[Doc], graph: Graph, mode: str = "graph"
 ) -> list[Doc]:
     hits = bm25_hits(question, docs)
-    if mode == "bm25":
+    expand = {key: flag for key, _title, flag in MODES}[mode]
+    if expand is None:
         return hits
-    if mode == "graph":
-        return apply_graph(hits, site, graph)
-    raise ValueError(f"未知の方式です: {mode}")
+    return apply_graph(hits, site, graph, expand)
 
 
 def model_path() -> Path:
@@ -151,9 +164,9 @@ def model_path() -> Path:
 def llm_unavailable_reason() -> str | None:
     path = model_path()
     if not path.is_file():
-        return f"モデルが無いので回答の指標は測っていません（{path}）。検索の数字だけ出しています。"
+        return f"モデルが無いので回答の指標は測っていません（{path}）。"
     if importlib.util.find_spec("llama_cpp") is None:
-        return "llama-cpp-python が無いので回答の指標は測っていません。検索の数字だけ出しています。"
+        return "llama-cpp-python が無いので回答の指標は測っていません。"
     return None
 
 
@@ -170,7 +183,7 @@ def is_abstain(text: str) -> bool:
 
 
 def check_citations(text: str, evidence: list[Doc]) -> dict:
-    """引用が、渡した根拠に含まれる有効版かを判定する。"""
+    """引用 ID が、渡した根拠に含まれる有効版かを判定する。答えの中身は見ない。"""
     found = parse_citations(text)
     allowed = {doc.label for doc in evidence if doc.status == "有効"}
     invalid = [cite for cite in found if cite not in allowed]
@@ -178,9 +191,41 @@ def check_citations(text: str, evidence: list[Doc]) -> dict:
     return {"ok": ok, "citations": found, "invalid": invalid}
 
 
+def contains_expect(text: str, expect: str) -> bool:
+    if expect in text:
+        return True
+    plain = expect.replace(",", "")
+    folded = text.replace(",", "")
+    if not plain.isdigit():
+        return plain in folded
+    return any(match.group() == plain for match in re.finditer(r"\d+", folded))
+
+
+def stray_numbers(text: str, evidence: list[Doc]) -> list[str]:
+    """引用した文書の本文に無い数字。文書IDの中の数字は見ない。"""
+    norm = text.translate(_WIDTH)
+    labels = set(parse_citations(norm))
+    cited = [doc for doc in evidence if doc.label in labels]
+    hay = "\n".join(f"{doc.title}\n{doc.body}" for doc in cited).translate(_WIDTH)
+    have = {num.replace(",", "") for num in NUM_RE.findall(hay)}
+    missing = []
+    for raw in NUM_RE.findall(CITE_RE.sub(" ", norm)):
+        if raw.replace(",", "") not in have and raw not in missing:
+            missing.append(raw)
+    return missing
+
+
 def build_prompt(question: str, site: str, evidence: list[Doc]) -> str:
     blocks = [f"[{doc.label}] 状態:{doc.status}\n{doc.title}\n{doc.body}" for doc in evidence]
     return f"拠点: {site}\n根拠:\n" + "\n\n".join(blocks) + f"\n\n質問: {question}\n答え:"
+
+
+def _clear_state(llm) -> None:
+    """問いのあいだで KV キャッシュを引き継がない。"""
+    llm._ctx.kv_cache_clear()
+    llm.n_tokens = 0
+    llm._requires_eval = True
+    llm.set_seed(0)
 
 
 def generator():
@@ -195,12 +240,14 @@ def generator():
     llm = Llama(
         model_path=str(path),
         n_ctx=4096,
-        n_threads=os.cpu_count() or 4,
+        n_threads=1,
+        n_threads_batch=1,
         seed=0,
         verbose=False,
     )
 
     def generate(prompt: str) -> str:
+        _clear_state(llm)
         result = llm.create_chat_completion(
             messages=[
                 {"role": "system", "content": SYSTEM},
@@ -229,14 +276,7 @@ def llama_generate(prompt: str) -> str:
         raise SystemExit('llama-cpp-python がありません。pip install -e ".[llm]"') from exc
 
 
-def answer_question(
-    question: str,
-    site: str,
-    docs: list[Doc],
-    graph: Graph,
-    generate,
-    mode: str = "graph",
-) -> tuple[str, list[Doc], dict]:
+def answer_question(question, site, docs, graph, generate, mode="graph"):
     evidence = search(question, site, docs, graph, mode)
     if not evidence:
         text = "該当なし"
@@ -245,75 +285,37 @@ def answer_question(
     return text, evidence, check_citations(text, evidence)
 
 
-def retrieval_report(docs: list[Doc], graph: Graph, questions: list[Question]) -> dict:
-    answerable = [item for item in questions if item.answer]
-    report = {}
-    for mode, title in MODES:
-        miss = []
-        for item in answerable:
-            evidence = search(item.question, item.site, docs, graph, mode)
-            labels = {doc.label for doc in evidence}
-            on_site = all(doc.status == "有効" and item.site in doc.sites for doc in evidence)
-            if not (set(item.gold) <= labels and on_site):
-                miss.append(item.id)
-        report[mode] = {
-            "title": title,
-            "hit": len(answerable) - len(miss),
-            "total": len(answerable),
-            "miss": miss,
-        }
-    return report
-
-
-def answer_report(docs, graph, questions, generate) -> dict:
-    report = {}
-    for mode, title in MODES:
-        row = {
-            "title": title,
-            "cite_hit": 0,
-            "cite_miss": [],
-            "cite_total": 0,
-            "abstain_hit": 0,
-            "abstain_miss": [],
-            "abstain_total": 0,
-        }
+def run_eval(docs, graph, questions, generate) -> str:
+    """モデルで3方式を採点し、表と各回答を返す。"""
+    header = "| 方式 | 答えが正しい | 引用先が根拠の有効版 | 答えない問いで該当なし |"
+    lines = [header, "| --- | --- | --- | --- |"]
+    log = ["モデルで回答を採点します。"]
+    for _mode, title, _expand in MODES:
+        answer_hit = cite_hit = abstain_hit = 0
+        answer_n = cite_n = abstain_n = 0
         for item in questions:
-            print(f"  {title} {item.id}", flush=True)
-            text, _evidence, verdict = answer_question(
-                item.question, item.site, docs, graph, generate, mode
+            text, evidence, verdict = answer_question(
+                item.question, item.site, docs, graph, generate, _mode
             )
-            print("   ", " ".join(text.split())[:160], flush=True)
+            shown = " ".join(text.split())
+            log.append(f"{title} {item.id} {shown}")
+            stray = stray_numbers(text, evidence)
+            if stray and verdict["citations"] and not verdict["invalid"]:
+                log.append(f"数字チェック: 引用先の本文に無い数字があります（{'、'.join(stray)}）")
             if item.answer:
-                row["cite_total"] += 1
-                cited = set(verdict["citations"])
-                if verdict["ok"] and cited and set(item.gold) <= cited:
-                    row["cite_hit"] += 1
-                else:
-                    row["cite_miss"].append(item.id)
+                answer_n += 1
+                cite_n += 1
+                if item.expect and contains_expect(text, item.expect):
+                    answer_hit += 1
+                if verdict["citations"] and not verdict["invalid"]:
+                    cite_hit += 1
+            elif is_abstain(text):
+                abstain_n += 1
+                abstain_hit += 1
             else:
-                row["abstain_total"] += 1
-                if is_abstain(text):
-                    row["abstain_hit"] += 1
-                else:
-                    row["abstain_miss"].append(item.id)
-        report[mode] = row
-    return report
-
-
-def render_report(retrieval: dict, answers: dict | None = None) -> str:
-    headers = ["方式", "正しい版を根拠にした割合"]
-    if answers is not None:
-        headers += ["引用が正しい割合", "答えない問いで該当なし"]
-    lines = [
-        "| " + " | ".join(headers) + " |",
-        "| " + " | ".join("---" for _header in headers) + " |",
-    ]
-    for mode, _title in MODES:
-        left = retrieval[mode]
-        cols = [left["title"], f"{left['hit']}/{left['total']}"]
-        if answers is not None:
-            right = answers[mode]
-            cols.append(f"{right['cite_hit']}/{right['cite_total']}")
-            cols.append(f"{right['abstain_hit']}/{right['abstain_total']}")
-        lines.append("| " + " | ".join(cols) + " |")
-    return "\n".join(lines)
+                abstain_n += 1
+        lines.append(
+            f"| {title} | {answer_hit}/{answer_n} | {cite_hit}/{cite_n} | {abstain_hit}/{abstain_n} |"
+        )
+    table = "\n".join(lines)
+    return "\n".join(log) + "\n" + table + "\n"

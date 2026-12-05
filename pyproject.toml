@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-llm = ["llama-cpp-python"]
+llm = ["llama-cpp-python", "huggingface_hub"]
 dev = ["pytest", "ruff"]
 
 [tool.setuptools.packages.find]

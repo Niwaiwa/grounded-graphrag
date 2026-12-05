@@ -5,6 +5,7 @@
     "question": "交際費の一人あたりの上限はいくらですか",
     "site": "東京",
     "answer": true,
+    "expect": "8,000",
     "gold": ["EXP-001 v2"]
   },
   {
@@ -13,6 +14,7 @@
     "question": "経費は支出のあと何日以内に精算しますか",
     "site": "大阪",
     "answer": true,
+    "expect": "30日",
     "gold": ["EXP-001 v2"]
   },
   {
@@ -21,6 +23,7 @@
     "question": "国内出張の日当は3,000円ですか",
     "site": "東京",
     "answer": true,
+    "expect": "5,000",
     "gold": ["TRV-001 v2"]
   },
   {
@@ -29,6 +32,7 @@
     "question": "国内出張の宿泊費の上限は1泊いくらですか",
     "site": "福岡",
     "answer": true,
+    "expect": "12,000",
     "gold": ["TRV-001 v2"]
   },
   {
@@ -37,6 +41,7 @@
     "question": "大阪拠点の社員が国内出張するときの日当は1日いくらですか",
     "site": "大阪",
     "answer": true,
+    "expect": "6,000",
     "gold": ["TRV-002 v1"]
   },
   {
@@ -45,6 +50,7 @@
     "question": "年次有給休暇は入社から何か月で何日付与されますか",
     "site": "名古屋",
     "answer": true,
+    "expect": "6か月",
     "gold": ["LV-001 v1"]
   },
   {
@@ -53,6 +59,7 @@
     "question": "結婚休暇は何日ですか",
     "site": "東京",
     "answer": true,
+    "expect": "5日",
     "gold": ["LV-002 v1"]
   },
   {
@@ -61,6 +68,7 @@
     "question": "在宅勤務は週2日までですか",
     "site": "東京",
     "answer": true,
+    "expect": "週3日",
     "gold": ["WF-001 v2"]
   },
   {
@@ -69,6 +77,7 @@
     "question": "名古屋拠点の在宅勤務は週に何日までですか",
     "site": "名古屋",
     "answer": true,
+    "expect": "週1日",
     "gold": ["WF-002 v1"]
   },
   {
@@ -77,6 +86,7 @@
     "question": "パスワードは何文字以上ですか",
     "site": "大阪",
     "answer": true,
+    "expect": "12文字",
     "gold": ["SEC-001 v1"]
   },
   {
@@ -85,6 +95,7 @@
     "question": "持ち出しPCのディスクはどうしますか",
     "site": "東京",
     "answer": true,
+    "expect": "暗号化",
     "gold": ["SEC-002 v1"]
   },
   {
@@ -93,6 +104,7 @@
     "question": "所定労働時間は何時から何時ですか",
     "site": "大阪",
     "answer": true,
+    "expect": "9時",
     "gold": ["HR-001 v1"]
   },
   {
@@ -101,6 +113,7 @@
     "question": "福岡拠点の時差出勤は何時から何時を選べますか",
     "site": "福岡",
     "answer": true,
+    "expect": "8時",
     "gold": ["HR-002 v1"]
   },
   {
@@ -109,6 +122,7 @@
     "question": "通勤手当の上限は30,000円ですか",
     "site": "東京",
     "answer": true,
+    "expect": "50,000",
     "gold": ["WEL-001 v2"]
   },
   {
@@ -117,6 +131,7 @@
     "question": "領収書は1件いくら以上で必要ですか",
     "site": "名古屋",
     "answer": true,
+    "expect": "10,000",
     "gold": ["EXP-002 v1"]
   },
   {
@@ -125,6 +140,7 @@
     "question": "海外出張の日当は1日いくらですか",
     "site": "東京",
     "answer": false,
+    "expect": null,
     "gold": []
   },
   {
@@ -133,6 +149,7 @@
     "question": "結婚したときの見舞金はいくらですか",
     "site": "大阪",
     "answer": false,
+    "expect": null,
     "gold": []
   },
   {
@@ -141,6 +158,7 @@
     "question": "パスワードを他人に教えたときの処分は何ですか",
     "site": "福岡",
     "answer": false,
+    "expect": null,
     "gold": []
   },
   {
@@ -149,6 +167,7 @@
     "question": "福岡拠点でPCを持ち出すときの申請先はどこですか",
     "site": "福岡",
     "answer": false,
+    "expect": null,
     "gold": []
   },
   {
@@ -157,6 +176,52 @@
     "question": "社員食堂は何時に閉まりますか",
     "site": "名古屋",
     "answer": false,
+    "expect": null,
     "gold": []
+  },
+  {
+    "id": "q21",
+    "note": "金額は支給額表の項目Aだけにある",
+    "question": "国内出張の支度金はいくらですか",
+    "site": "東京",
+    "answer": true,
+    "expect": "2,000",
+    "gold": ["PAY-001 v1"]
+  },
+  {
+    "id": "q22",
+    "note": "金額は支給額表の項目Bだけにある",
+    "question": "早朝に出る国内出張の加算はいくらですか",
+    "site": "大阪",
+    "answer": true,
+    "expect": "1,500",
+    "gold": ["PAY-001 v1"]
+  },
+  {
+    "id": "q23",
+    "note": "金額は支給額表の項目Cだけにある",
+    "question": "会食の会場費の上限はいくらですか",
+    "site": "名古屋",
+    "answer": true,
+    "expect": "15,000",
+    "gold": ["PAY-001 v1"]
+  },
+  {
+    "id": "q24",
+    "note": "金額は支給額表の項目Dだけにある",
+    "question": "自転車通勤の補助はいくらですか",
+    "site": "福岡",
+    "answer": true,
+    "expect": "4,000",
+    "gold": ["PAY-001 v1"]
+  },
+  {
+    "id": "q25",
+    "note": "金額は支給額表の項目Eだけにある",
+    "question": "在宅勤務の日の光熱の補助はいくらですか",
+    "site": "東京",
+    "answer": true,
+    "expect": "500",
+    "gold": ["PAY-001 v1"]
   }
 ]
